@@ -1,0 +1,559 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+using Unity.VisualScripting;
+
+public class Branch : MonoBehaviour
+{
+    LineRenderer lineRenderer;
+
+    public static int vanishPair = 0;　//　対消滅ペア
+    public int branchVanishPair = 0;　// 枝の対消滅ペア
+
+    public void branchVanishPairDecrement() // 枝の対消滅ペアを減らし、Colliderをオンにするメソッド
+    {
+        parentBranch.branchVanishPair -= 1;
+        if (parentBranch.branchVanishPair <= 0)
+        {
+            for (int i = 0; i < parentBranch.nextBranches.Count; i++)
+            {
+                parentBranch.nextBranches[i].GetComponent<EdgeCollider2D>().enabled = true;
+            }
+        }
+    }
+
+
+    public Transform gameDirectorTransform;
+
+
+    public static GameObject branch;
+    Branch meBranch; // 自身のBranchリンク
+    Branch parentBranch; // 親のBranchリンク
+
+    [SerializeField] public GameObject leafOrigin; //　葉のプレファブ
+    private static float leafSize = 3.4f; //　葉をどれくらいの大きさにしたいか初期値
+    private float leafSizeRandomMin = 0.8f; // 葉の生成する大きさにかけるの乱数最小
+    private float leafSizeRadomMax = 1.2f; // 葉の生成する大きさにかける乱数最小
+    private float leafSizeRandomMinBranchEnd = 0.8f; // 葉の生成する大きさにかけるの乱数最小(枝の末端)
+    private float leafSizeRadomMaxBranchEnd = 1.2f;　// 葉の生成する大きさにかける乱数最小(枝の末端)
+    private static int leafNumberMax = 4; // 葉を何枚生成するか最大
+    private static int leafNumberMin = 3; // 葉を何枚生成するか最小
+    private static int leafNumberMaxBranchEnd = 5; // 葉を何枚生成するか最大(枝の末端)
+    private static int leafNumberMinBranchEnd = 4; // 葉を何枚生成するか最小(枝の末端)
+    private float DisMax = 3.5f; // 葉の生成位置の長さの最大距離
+    private float DisBranchEndMax = 4.5f; // 葉の生成位置の長さ(枝の末端)
+    private float DisTemp; // 葉の生成位置の一時保管変数
+    private float Dis; // 葉の生成位置の長さ
+    private int Deg; // 葉の生成位置の方角（360度）
+    private float leaf_x; // 葉を生成する相対座標_x
+    private float leaf_y; // 葉を生成する相対座標_y
+    private float leafCreateProb = 0; //　葉が枝に生成される確率（初期値）
+    private float leafCreateProbMax = 100; //　葉が枝に生成される確率最大
+    private static float leafCreateProbUpper = 70; //　葉が枝に生成される確率上限（これ以上確率は上がらない）
+    private float leafCreateProbAdd = 10.0f; //　葉が枝に生成される確率を加算
+    private float leafCreateProbMultiply = 2.0f; //　葉が枝に生成される確率を乗算
+
+
+    public List<Vector2> nextDir = new List<Vector2>();  //　次の進行方向を格納する
+
+    public List<Branch> nextBranches;
+
+    public Vector2 selfVec;  // 自身のベクトル
+    public float selfDeg; // 自身の角度
+    public int self_x;   //　GameDirector.gridSt(配列の中心)からの自身の相対座標
+    public int self_y;
+    [SerializeField] private float branchLength; //ループ処理で使う歩数の変数
+    float branchLengthStartAdd = 10.0f; // スタートの枝の長さだけ変える
+    static bool branchLengthStartTrue = true; //スタートの枝の長さを変える時だけ変える
+    public static float defaultBranchLength = 20f + 1f;　//　何歩進ませるかの元となる数 +1はsubtractBranchLengthのマイナス分
+    public static float branchLengthLower = 2f; // 枝の長さ下限
+    float subtractBranchLength = 0f;
+
+    int branchNumMin = 1; // 分岐する数最小
+    int branchNumMax = 3; // 分岐する数最大
+    public int generateBranchCount; // 何度目の生成されたの枝か
+    int branchNum; // 枝の本数
+    float upperCombineAngle = 100; // 角度を合計した場合の最大角度
+    float branchMinAngle = 20f; // 枝と枝の最低角度 
+    float branchMaxAngle; // 枝と枝の最大角度
+    float tiltALLbranch; // 枝全体の角度傾き
+    static float tiltALLbranchMax = 15; // 枝全体の角度傾き乱数最大
+    public static float tiltALLbranchMaxStart = 5; // 枝全体の角度傾き乱数最大(初回の枝)
+    public static float branchDefaultWidth = 8f; // 枝のデフォルトの幅
+    public float branchWidth; // 現在の枝の幅
+    public static float branchWidthLower = 0.4f; // 枝の幅の下限
+    public float branchWidthDecrement = 0.5f; // 枝の太さを現象させる乗算
+
+    int layerMaskBranch = 6; //レイヤーマスク作成 ビットシフトint layer = 1 << 6 (6番レイヤーとだけ接触する)（6番以外なら）~(1 << 6)
+    RaycastHit2D hit;
+    Ray ray;
+    public Vector2 branchTipPos; // 現在の枝の末端の位置 
+    public float branchWidthWall = 2f; // 枝の幅の壁。他の枝と当たった際の枝を短くしたりにも使う
+    public static Color cStart = new Color32(80, 36, 26, 255); //　初期デフォルトのカラー
+    public static Color cEnd = new Color32(246, 168, 94, 255); // 末端デフォルトのカラー
+    [Range(0f, 1f)] public float cSlide;
+    public Color cb1; // 現在枝の付け根のカラー
+    public Color cb2;//　現在枝の末端のカラー
+    public AnimationCurve curve;
+    public static float changeC = 0.1f;  // 徐々にカラーをチェンジしていく加算用変数
+    EdgeCollider2D branchCollider; // コライダーを接続
+    EdgeCollider2D parentBranchCollider; // 親のコライダーに接続
+    bool branchPropriety = true;
+    bool branchOnetime = true;
+
+    private bool UpdateSwich = false;  // Updateを起動、停止させる為の変数
+    private int coordRemind_x;  //　どれくらい進んだか記憶してself_xの位置を決まる為のもの
+    private int coordRemind_y;
+    private float timeCount = 0f;
+    private float timeCycle = 0.01f; // どれくらいの周期でUpdateするか基準
+    static public float timeAccelerate = 1.40f; // 徐々にUpdete速度を速めるor遅くする掛け率
+    static public float timeAccelerateTotal = 1.0f; // 徐々にUpdete速度を速める結果を入れる変数
+
+    void Start()
+    {
+      
+
+
+        //　Debug.Log(moveTile.IsPrefabDefinition()); // それが、オリジナルプレファブかどうかわかる
+
+        meBranch = gameObject.GetComponent<Branch>(); //　自身のBranchリンク
+
+        branchLength = defaultBranchLength - subtractBranchLength;  // 次のループ処理で使う歩数の変数
+
+        if (generateBranchCount == 0) //　一番目の枝なら
+        {
+            branchLength += branchLengthStartAdd; // スタートの枝の長さだけ変える
+            leafCreateProb = 0f; // 葉の生成確率を0にする
+            parentBranch = meBranch; //　自身のBranchリンク
+        }
+        else
+        {
+            if (branchLengthStartTrue)
+            {
+                branchLength -= branchLengthStartAdd; // ２本目の一回目だけは枝の長さを変える
+                branchLengthStartTrue = false;
+            }
+            
+            parentBranch = transform.parent.gameObject.GetComponent<Branch>(); // 親のBranchリンク
+        }
+
+
+            branchCollider = gameObject.GetComponent<EdgeCollider2D>(); // コライダーを接続
+
+        parentBranchCollider = transform.parent.gameObject.GetComponent<EdgeCollider2D>();　//　親をリンク
+
+        gameDirectorTransform = GameDirector.gameDirectorTransform;
+
+        branch = GameDirector.branch;  // moveTileにコピー元オブジェクトを参照
+
+        transform.position = new Vector2(branchTipPos.x, branchTipPos.y); // 座標を移動 
+
+        
+
+        if (branchWidth < branchWidthLower) // 枝の幅が下限を下回ったら
+        {
+            vanishPair -= 1; //　対消滅ペア-1;
+            //parentBranch.branchVanishPair -= 1; // 枝の対消滅ペア -1;
+            branchVanishPairDecrement();
+            DeadEnd();
+
+            return;
+        }
+
+        if (branchLength < branchLengthLower) // 枝の長さが指定以下なら
+        {
+            vanishPair -= 1; //　対消滅ペア-1;
+            //parentBranch.branchVanishPair -= 1; // 枝の対消滅ペア -1;
+            branchVanishPairDecrement();
+            DeadEnd();
+
+            return;
+        }
+        else
+        {
+            UpdateSwich = true; // 枝の長さが指定以上あればUpdateを始動
+        }
+
+        //////////////////////////////////////////////////////////
+
+        //ここにあったfor文をUpdateに移動
+
+        //Updateを始動するにあたっての記述　以下(書いてない場合は特になし)
+
+
+        //////////////////////////////////////////////////////////
+
+
+
+    }
+
+    void Update()
+    {
+        if (UpdateSwich)
+        {
+            timeCount += Time.deltaTime * timeAccelerateTotal; //　タイムをカウント（速度の増減付き）
+            if (timeCount >= timeCycle)
+            {
+                timeCount = 0; // タイムカウントをリセット
+
+                if (branchOnetime)
+                {
+
+                    //branchCollider.enabled = false; // Rayが自身のColliderに当たらない様に一時的にオフ
+                    parentBranchCollider.enabled = false; // Rayが親のColliderに当たらない様に一時的にオフ
+                    ray = new Ray(new Vector2(transform.position.x, transform.position.y), selfVec); //自身の座標から自身の方向へRayを飛ばす
+                    //Debug.DrawRay(ray.origin, ray.direction * branchLength, Color.red, 3.0f, true); // 長さ～、赤色で～秒間可視化
+                    hit = Physics2D.Raycast(ray.origin, ray.direction, branchLength, 1 << layerMaskBranch);
+                    parentBranchCollider.enabled = true;  // Rayが当たる様に親のColliderをオン
+
+
+                    if (scanDir(hit) == true) // 枝の伸びる先に障害物（枝など）がなくて枝を伸ばすことが出来るか調べる
+                    {
+
+                        vanishPair -= 1; //　対消滅ペア-1;
+                        //parentBranch.branchVanishPair -= 1; // 枝の対消滅ペア -1;
+                        branchVanishPairDecrement();
+
+                        UpdateSwich = false; // Updateを止める
+                        DeadEnd();
+                        return;  // もし、既に枝があり、これ以上伸びるスペースがないなら
+                    }
+                    else  // 枝を伸ばすことが可能なら枝を描画
+                    {
+                        DrawLine();
+
+                        if (Random.Range(0, leafCreateProb) > Random.Range(0, leafCreateProbMax)) // もし乱数が葉生成確率より高ければ
+                    {
+                        Vector3 leafStart = LeafStartPosGet(transform.position); // 枝に沿ったランダムな位置を取得
+                        LeafCreate(leafStart, false); //　葉を生成
+                    }
+
+                        //parentBranch.branchVanishPair -= 1; // 枝の対消滅ペア -1;
+                        branchVanishPairDecrement();
+
+                    }
+
+
+                    
+
+                    branchOnetime = false; // このループは一度きり
+                }
+
+
+            }
+
+            if (parentBranch.branchVanishPair <= 0 && branchPropriety == true) //  もし全ての枝の対消滅ペアが消えて、かつ、次の枝を作る事が可能なら
+            {
+                //branchCollider.enabled = true; // Rayが当たる様に自身のColliderをオン
+                //parentBranchCollider.enabled = true;  // Rayが当たる様に親のColliderをオン
+
+                AddMoveTile(); // 他の枝にぶつからず頂点に達したらいくつかのMoveTileを作成
+
+                vanishPair -= 1; //　対消滅ペア-1;
+                UpdateSwich = false;
+                return;
+            }
+            else if (parentBranch.branchVanishPair <= 0 && branchPropriety == false)//  もし全ての枝の対消滅ペアが消えて、かつ、次の枝を作る事が不可能なら
+            {
+                //branchCollider.enabled = true; // Rayが当たる様に自身のColliderをオン
+                //parentBranchCollider.enabled = true;  // Rayが当たる様に親のColliderをオン
+
+                vanishPair -= 1; //　対消滅ペア-1;
+                UpdateSwich = false;
+                DeadEnd();
+                return;
+            }
+
+
+        }
+
+       
+    }
+
+    public bool scanDir(RaycastHit2D hit) // 進行方向に枝がないか調べる物
+    {
+        if (hit) // 何かにヒットしてたら
+        {
+            //Debug.Log(hit.collider);
+            //Debug.Log(hit.point);
+
+            if (hit.collider.gameObject.layer == layerMaskBranch) // 指定したlayerMaskにヒットしたら
+            {
+                //Debug.Log("枝に衝突");
+
+                branchWidthWall = hit.collider.gameObject.GetComponent<EdgeCollider2D>().edgeRadius;
+  
+                branchLength = Vector2.Distance(transform.position, hit.point); // 現在位置からのヒットした距離を測る
+                branchLength -= branchWidthWall * 3; //　少し枝の太さ分の距離を取る。
+                                                 //  branchTipPos = CoordAndVectorAndLengthToCoord(transform.position, selfVec, branchLength); // 最終到達地点を末端に位置に指定する
+
+                branchPropriety = false; // 他の枝にぶつかったので次の枝を生成しない
+
+                if (branchLength < branchLengthLower) // もし枝の長さが指定より短くなったら描画できないので終了
+                {
+                    return true;
+                }
+
+            }
+            else　// 指定外のlayerMaskにヒットしたら（ここに来た原因はおそらく記述、設定ミス）
+            {
+                Debug.Log("枝じゃない物に衝突");
+            }
+        }
+
+
+        return false;　//　枝を伸ばす事が可能出ればfalseを返す
+    }
+
+    void DrawLine()
+    {
+        lineRenderer = gameObject.GetComponent<LineRenderer>(); // LineRendererを接続
+        lineRenderer.enabled = true;
+
+        branchTipPos = CoordAndVectorAndLengthToCoord(transform.position, selfVec, branchLength); // 最終到達地点を末端に位置に指定する
+
+        //Debug.Log("branchLengthは" + branchLength);
+       // Debug.Log("transform.positionは" + transform.position);
+       // Debug.Log("branchTipPos" + branchTipPos);
+
+        Vector2 branchTipPosTemp = branchTipPos; // Vector2とVector3との計算はできないので一時的にVector2に変換してあげる変数
+        branchTipPosTemp.x -= transform.position.x;
+        branchTipPosTemp.y -= transform.position.y;
+
+        var positions = new Vector3[]{
+            Vector3.zero,               // 開始点
+            branchTipPosTemp,              // 終了点
+        };
+
+        List<Vector2> linePoints = new List<Vector2>(){
+           Vector3.zero,               // 開始点
+            branchTipPosTemp,              // 終了点
+        };
+
+        // lineRenderer.positionCount = positions.Length; // 点の数を指定する
+
+        // lineRenderer.material = new Material(Shader.Find("Sprites/Default"));
+        //lineRenderer.material = gameObject.GetComponent<Renderer>().material;
+
+        lineRenderer.startWidth = branchWidth;   // 開始点の太さを設定
+        lineRenderer.endWidth = branchWidth *= branchWidthDecrement;    // 終了点の太さを減算する
+        branchCollider.edgeRadius = branchWidth / 2; // コライダーを現在の枝のつけねの半分の半径にする。
+
+        //lineRenderer.numCapVertices = 0; //　両端を丸くできる
+        //lineRenderer.numCornerVertices = 10;　//　角を丸くできる
+        lineRenderer.SetPositions(positions); // LineRendererを描画する
+        branchCollider.SetPoints(linePoints); //　EdgeCollider2D を描画する
+
+        //lineRenderer.colorGradient = gradient;
+        lineRenderer.startColor = Color.Lerp(cStart, cEnd, cSlide);  // curve.Evaluate()
+        lineRenderer.endColor = Color.Lerp(cStart, cEnd, cSlide += changeC);
+        //lineRenderer.startColor = Color.Lerp(cStart, cEnd, cSlide); // curve.Evaluate()
+        //lineRenderer.endColor = Color.Lerp(cStart, cEnd, cSlide += changeC);
+
+    }
+
+    public Vector2 LeafStartPosGet(Vector2 pos) // 葉を生成する位置を枝のどこかにする
+    {
+        float randomLengthTemp = Random.Range(0, branchLength);
+
+        pos = CoordAndVectorAndLengthToCoord(transform.position, selfVec, randomLengthTemp);
+
+        return pos;
+    }
+
+    public void LeafCreate(Vector3 leafStart, bool branchEnd)  // 葉っぱを生成
+    {
+        DisTemp = DisMax; // 距離の代入用
+        float leafSizeRandomMinTemp; // 一時代入用
+        float leafSizeRadomMaxTemp;　// 一時代入用
+        int leafNumber;　// 一時代入用
+
+        if (branchEnd == false)   //　枝の末端でなければ通常
+        {
+            leafNumber = Random.Range(leafNumberMin, leafNumberMax + 1);  //　生成する葉っぱの数を乱数で決める
+            leafSizeRandomMinTemp = leafSizeRandomMin;
+            leafSizeRadomMaxTemp = leafSizeRadomMax;
+        }
+        else　　// もし枝の末端であれば少なめの葉を生成する
+        {
+            leafNumber = Random.Range(leafNumberMinBranchEnd, leafNumberMaxBranchEnd + 1);  //　少な目の数を乱数で決める
+            DisTemp = DisBranchEndMax;  // 末端であれば葉生成位置距離Maxを変える
+            leafSizeRandomMinTemp = leafSizeRandomMinBranchEnd;
+            leafSizeRadomMaxTemp = leafSizeRadomMaxBranchEnd;
+        }
+
+       
+
+
+
+        int layerBackOrFront = -1;   //　葉の奥、手前の描画を決める
+        if (Random.Range(0, 5) < 1)  // 乱数で葉の奥、手前を決める
+        {
+            layerBackOrFront = 1; //　条件に合えば枝の奥に表示
+        }
+
+        float leafSizeRandom;
+        for (int i = 0; i < leafNumber; i++)
+        {
+            Dis = Random.Range(0f, DisTemp);
+            Deg = Random.Range(0, 361);
+            leaf_x = Dis * Mathf.Sin(Deg * Mathf.PI / 180f);
+            leaf_y = Dis * Mathf.Cos(Deg * Mathf.PI / 180f);
+
+            leafSizeRandom = Random.Range(leafSizeRandomMinTemp, leafSizeRadomMaxTemp);
+
+            Transform leaf = Instantiate(leafOrigin, transform).transform;
+            leaf.position = new Vector3(leafStart.x + leaf_x, leafStart.y + leaf_y, layerBackOrFront);
+            // Debug.Log("leaf.transform.lossyScale.xは" + leaf.transform.lossyScale.x);
+            // Debug.Log("leaf.transform.lossyScale.yは" + leaf.transform.lossyScale.y);
+            // Debug.Log("leafSize / leaf.transform.lossyScale.xは" + leafSize / leaf.transform.lossyScale.x);
+
+            //leaf.localScale = new Vector3(leafSize / leaf.transform.lossyScale.x * gameDirectorTransform.localScale.x * leafSizeRandom,
+            //   leafSize / leaf.transform.lossyScale.y * gameDirectorTransform.localScale.y * leafSizeRandom, 1);
+            leaf.localScale = new Vector3(leafSize * leafSizeRandom,leafSize * leafSizeRandom, 1);
+
+            int rotRandom = Random.Range(0, 4);  // ランダムな角度を付ける
+            if (rotRandom == 0)
+            {
+                leaf.transform.Rotate(0,0,22.5f);
+            }
+            else if (rotRandom == 1)
+            {
+                leaf.transform.Rotate(0, 0, -22.5f);
+            }
+           
+
+        }
+    }
+
+    public void DeadEnd()  // 何らかの理由でいきどまった時の処理
+    {
+        //Debug.Log(vanishPair);
+             
+       LeafCreate(branchTipPos, true); // 葉っぱを生成
+        
+        if (vanishPair <= 0) // もし対消滅ペアが全て消えたら
+        {
+            GameDirector g = GameDirector.gameDirector.GetComponent<GameDirector>();　//　リンクさせて
+            g.DestroyAllChildren();　　　//　子供を全て消すメソッド
+        }
+    }
+
+
+    public void AddMoveTile()
+    {
+        branchNum = Random.Range(branchNumMin, branchNumMax + 1); // 分岐する数をランダムに決める
+        tiltALLbranch = Random.Range(-tiltALLbranchMax, tiltALLbranchMax); // 枝全体の傾きを乱数で決める
+
+        DirRandomGet(); //　生む枝の方向をランダムに取得するメソッド
+        void DirRandomGet()    //　方向を枝に取得するメソッド
+        {
+            List<float> branchnumAngles = new List<float>(); //　角度群のリストを宣言
+            upperCombineAngle -= (branchNum - 1) * branchMinAngle; // 最低角度 * 枝の数を引く
+
+            branchnumAngles.Add(0f);
+            branchMaxAngle = upperCombineAngle / branchNum; // 残りの角度を枝の数で割ると使用できる角度上限が決まる
+            for (int i = 1; i < branchNum; i++)
+            {
+                branchnumAngles.Add(Random.Range(0, branchMaxAngle));
+                branchnumAngles[i] += (branchnumAngles[i - 1] + branchMinAngle); // 前回の枝の角度を足す
+            }
+
+            float adjustAngle = branchnumAngles[branchNum - 1] / 2; // 合計した数を中央で割る
+            float angleTemp = VectorToDeg(selfVec); //selfDirベクトルを角度に変換（±180)   
+            for (int i = 0; i < branchNum; i++) // 全ての枝の角度を中央側に戻す
+            {
+
+                branchnumAngles[i] -= adjustAngle; //　枝の角度を中央側に戻す
+                branchnumAngles[i] += tiltALLbranch; // 枝全体を傾ける
+                branchnumAngles[i] += angleTemp; // selfDirの角度を引き継いで傾ける
+                nextDir.Add(DegToVector(branchnumAngles[i]));
+
+            }
+
+            branchVanishPair += branchNum; // 枝の対消滅ペアを生成予定の枝の数加算
+
+            for (int i = 0; i < branchNum; i++)　//　枝を生成
+            {
+                nextBranches.Add(Branch.TileDirSet(branch, nextDir[i], branchTipPos.x, branchTipPos.y,
+                         subtractBranchLength, branchWidth, generateBranchCount + 1, cSlide, (leafCreateProb + leafCreateProbAdd) * leafCreateProbMultiply));
+                nextBranches[i].transform.SetParent(transform); //　親子付けする        
+            }
+
+
+
+        }
+    }
+
+    public static float VectorToDeg(Vector2 selfDir) //ベクトルを角度に変換
+    {
+        // Mathf.Atan2（ラジアン変換） × Rad2Deg（角度に変換）　でベクトルをラジアン経由で角度に変換
+        return Mathf.Atan2(selfDir.x, selfDir.y) * Mathf.Rad2Deg;
+    }
+    public static Vector2 DegToVector(float Deg) //角度をベクトルに変換
+    {
+        return new Vector2(Mathf.Sin(Deg * Mathf.Deg2Rad), Mathf.Cos(Deg * Mathf.Deg2Rad));
+    }
+    public static float VectorToRad(Vector2 thisVec)　//　ベクトルをラジアンに（サンプル）
+    {
+        return Mathf.Atan2(thisVec.y, thisVec.x);
+    }
+    public static Vector2 RadToVector(float thisFloat)　//　ラジアンをベクトルに（サンプル）
+    {
+        return new Vector2(Mathf.Cos(thisFloat), Mathf.Sin(thisFloat));
+    }
+
+    public static Vector2 CoordAndVectorAndLengthToCoord(Vector2 nowCoord, Vector2 dir, float length)
+    {
+        float deg = VectorToDeg(dir); // ベクトルを角度に変換
+        float x = length * Mathf.Sin(deg * Mathf.PI / 180f);　//　角度と長さを渡して座標を計算
+        float y = length * Mathf.Cos(deg * Mathf.PI / 180f);
+        Vector2 coordTemp = new Vector2(x, y);　//　座標を入れる
+        nowCoord += coordTemp;　//　現在座標に計算した座標を足す
+
+        return nowCoord;
+
+    }
+
+
+    public static Branch TileDirSet(GameObject branch, Vector2 nextDir, float branchTipPos_x, float branchTipPos_y,
+                                        float subtractBranchLength, float branchWidth, int generateBranchCount, float cSlide, float leafCreateProb) //コンストラクタの体
+    {
+        vanishPair += 1; // 対消滅ペア+1
+        Branch bc = Instantiate(branch).GetComponent<Branch>();
+        bc.selfVec = nextDir;
+        bc.branchTipPos.x = branchTipPos_x;
+        bc.branchTipPos.y = branchTipPos_y;
+        bc.subtractBranchLength = subtractBranchLength;
+        bc.branchWidth = branchWidth;
+        bc.generateBranchCount = generateBranchCount;
+        bc.cSlide = cSlide;
+
+        if (leafCreateProb > leafCreateProbUpper) { leafCreateProb = leafCreateProbUpper; } // もし、葉生成確率が上限を超えていたら上限に合わせる
+        bc.leafCreateProb = leafCreateProb; // 葉が生成される確率を代入
+
+        float angleTemp = VectorToDeg(nextDir);
+
+        if (angleTemp < -130f || angleTemp > 130) // もし任意の方向を向いているなら
+        {
+            bc.subtractBranchLength = subtractBranchLength + Random.Range(2.0f, 3.0f);   // 次に生まれる歩数を大きく減らす
+        }
+        else if (angleTemp < -50 || angleTemp > 50) // もしそれ以外の方向なら
+        {
+            bc.subtractBranchLength = subtractBranchLength + Random.Range(1.5f, 2.4f); // 次の生まれる歩数を少し減らす
+        }
+        else if (angleTemp < -20 || angleTemp > 20)
+        {
+            bc.subtractBranchLength = subtractBranchLength + Random.Range(1.3f, 1.6f); // 次の生まれる歩数を少し減らす
+        }
+        else
+        {
+            bc.subtractBranchLength = subtractBranchLength + Random.Range(1, 1.5f); // 次の生まれる歩数を少し減らす
+        }
+
+
+        return bc;
+    }
+
+}
